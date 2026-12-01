@@ -21,3 +21,6 @@ Thumbs.db
 
 # local Claude settings
 .claude/settings.local.json
+
+# Lab 5 Message Wall has its own git repo
+labs/lab-05/message-wall/
