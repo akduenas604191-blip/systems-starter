@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Digital Message Wall</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Digital Message Wall</h1>
+      <p>Leave a short note. Everyone who visits can see it.</p>
+    </header>
+
+    <!-- The form: where a user types a new message -->
+    <form id="message-form">
+      <label for="message-input">Your message</label>
+      <div class="row">
+        <input id="message-input" name="content" type="text"
+               maxlength="280" placeholder="Say something nice…" required autocomplete="off">
+        <button type="submit">Post</button>
+      </div>
+      <p id="status" role="status"></p>
+    </form>
+
+    <!-- The display area: app.js fills this with messages from the server -->
+    <section aria-label="Messages">
+      <ul id="message-list"></ul>
+      <p id="empty" hidden>No messages yet. Be the first!</p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
