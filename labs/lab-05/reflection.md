@@ -1,0 +1,3 @@
+1. Once i post a message, it pops a request in the network settings. There is a request from the system to the server and a response is sent back. 
+2. The validation. Its when you click Add Item and checks that the employee and merchant aren't empty, the amount has to be above 0 and the charge date isnt in the future. It cant be trusted because the code that runs in the browser runs on each users computer and can be changed, skipping over any steps. 
+3. My teardown showed me how dependant big systems are dependant on outside systems and smaller systems in order to create a bigger complete system. 
