@@ -26,6 +26,8 @@ import {
   type Status,
 } from "@/lib/expenses";
 import type { NewItem, TrackerStore } from "@/lib/db";
+import { holidaysFrom, holidayWarnings, type Holiday, type HolidayResult } from "@/lib/holidays";
+import { loadHolidays as loadHolidaysFromApi } from "@/lib/holiday-client";
 
 const input =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
@@ -56,18 +58,34 @@ function errorText(error: unknown): string {
 
 // `store` is where the data lives: Supabase in the app, an in-memory copy in the tests.
 // `today` can be passed in by tests; the app uses the real date.
+// `loadHolidays` can also be swapped by tests; the app calls /api/holidays.
 export default function Tracker({
   store,
   today: fixedToday,
+  loadHolidays = loadHolidaysFromApi,
 }: {
   store: TrackerStore;
   today?: string;
+  loadHolidays?: () => Promise<HolidayResult>;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [today, setToday] = useState(fixedToday ?? "");
   const [items, setItems] = useState<ExpenseItem[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [error, setError] = useState<string | null>(null);
+  // null while loading. Loaded separately from the user's data, so a holiday problem only
+  // changes the holiday box and never blocks the tracker.
+  const [holidays, setHolidays] = useState<HolidayResult | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadHolidays().then((result) => {
+      if (!cancelled) setHolidays(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadHolidays]);
 
   // Load this user's data from the database (S1 criterion 5).
   useEffect(() => {
@@ -128,6 +146,8 @@ export default function Tracker({
         </p>
       )}
 
+      <HolidayBox result={holidays} today={today} />
+
       <SettingsForm settings={settings} onSave={(s) => run(() => store.saveSettings(s))} />
 
       <AddItemForm today={today} onAdd={(item) => run(() => store.addItems([item]))} />
@@ -176,6 +196,7 @@ export default function Tracker({
                 group={group}
                 today={today}
                 settings={settings}
+                holidays={holidays?.ok ? holidays.holidays : []}
                 onLogFollowUp={(channel) =>
                   run(() => store.logFollowUp(group.employee, channel, new Date().toISOString()))
                 }
@@ -217,6 +238,39 @@ export default function Tracker({
         )}
       </section>
     </div>
+  );
+}
+
+// ---------- Upcoming holidays ----------
+
+function HolidayBox({ result, today }: { result: HolidayResult | null; today: string }) {
+  const next = result?.ok ? holidaysFrom(result.holidays, today).slice(0, 3) : [];
+  return (
+    <section
+      aria-labelledby="holidays-heading"
+      className="flex flex-col gap-2 rounded border border-sky-200 bg-sky-50 p-4 dark:border-sky-900 dark:bg-sky-950"
+    >
+      <h2 id="holidays-heading" className="font-medium">
+        Upcoming holidays
+      </h2>
+      {result === null ? (
+        <p className="text-sm text-zinc-500">Loading holidays…</p>
+      ) : !result.ok ? (
+        <p role="status" className="text-sm text-amber-800 dark:text-amber-300">
+          {result.message}
+        </p>
+      ) : next.length === 0 ? (
+        <p className="text-sm text-zinc-500">No upcoming holidays found.</p>
+      ) : (
+        <ul className="flex flex-col gap-1 text-sm">
+          {next.map((h) => (
+            <li key={`${h.date}-${h.name}`}>
+              <span className="font-medium">{shortDate(h.date)}</span> · {h.name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -387,6 +441,7 @@ function EmployeeCard({
   group,
   today,
   settings,
+  holidays,
   onLogFollowUp,
   onSubmitted,
   onDelete,
@@ -394,6 +449,7 @@ function EmployeeCard({
   group: EmployeeGroup;
   today: string;
   settings: Settings;
+  holidays: Holiday[];
   onLogFollowUp: (channel: Channel) => void;
   onSubmitted: (id: string) => void;
   onDelete: (id: string) => void;
@@ -490,6 +546,7 @@ function EmployeeCard({
         {group.items.map((item) => {
           const left = daysLeft(item, today, settings);
           const status = statusOf(item, today, settings);
+          const warnings = holidayWarnings(item, today, settings, holidays);
           return (
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div className="flex flex-col">
@@ -500,6 +557,11 @@ function EmployeeCard({
                   {TYPE_LABELS[item.type]} · charged {shortDate(item.chargeDate)} ·{" "}
                   {left > 0 ? `${left} day${left === 1 ? "" : "s"} left` : "past auto-approval"}
                 </span>
+                {warnings.map((w) => (
+                  <span key={w} className="text-xs text-amber-700 dark:text-amber-400">
+                    ⚠ {w}
+                  </span>
+                ))}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span

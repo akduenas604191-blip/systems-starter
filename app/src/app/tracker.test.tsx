@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import Tracker from "./tracker";
 import { createMemoryStore } from "@/lib/memory-store";
 import type { TrackerStore } from "@/lib/db";
+import { HOLIDAY_MESSAGES, type HolidayResult } from "@/lib/holidays";
 
 const TODAY = "2026-11-20";
 
@@ -10,9 +11,12 @@ const TODAY = "2026-11-20";
 let store: TrackerStore;
 beforeEach(() => {
   store = createMemoryStore();
+  // Fake /api/holidays answer (no holidays) so tests never touch the network.
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ holidays: [] }))));
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   // Remove any fake clipboard a test added.
   Reflect.deleteProperty(navigator, "clipboard");
 });
@@ -164,5 +168,45 @@ describe("Tracker", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add item" }));
     expect(await screen.findByText(/Something went wrong: network down/)).toBeTruthy();
     expect((screen.getByLabelText("Merchant") as HTMLInputElement).value).toBe("Harbor Hotel");
+  });
+});
+
+describe("Holidays", () => {
+  const holidays: HolidayResult = {
+    ok: true,
+    holidays: [
+      { date: "2026-11-11", name: "Veterans Day" }, // already past on TODAY
+      { date: "2026-11-26", name: "Thanksgiving Day" },
+      { date: "2026-12-25", name: "Christmas Day" },
+      { date: "2027-01-01", name: "New Year's Day" },
+      { date: "2027-01-18", name: "Martin Luther King, Jr. Day" },
+    ],
+  };
+
+  it("shows the next 3 holidays and warns on items due near one", async () => {
+    render(<Tracker store={store} today={TODAY} loadHolidays={() => Promise.resolve(holidays)} />);
+    await screen.findByText("Upcoming holidays");
+    expect(await screen.findByText("Thanksgiving Day", { exact: false })).toBeTruthy();
+    expect(screen.getByText("Christmas Day", { exact: false })).toBeTruthy();
+    expect(screen.getByText("New Year's Day", { exact: false })).toBeTruthy();
+    expect(screen.queryByText("Veterans Day", { exact: false })).toBeNull();
+    expect(screen.queryByText("Martin Luther King, Jr. Day", { exact: false })).toBeNull();
+
+    // Charged Oct 28: the day-30 deadline is Nov 27, the day after Thanksgiving.
+    await addItem("E-7", "Harbor Hotel", "2026-10-28");
+    expect(screen.getByText("⚠ Deadline falls near Thanksgiving Day.")).toBeTruthy();
+  });
+
+  it("shows the failure message and the tracker keeps working", async () => {
+    render(
+      <Tracker
+        store={store}
+        today={TODAY}
+        loadHolidays={() => Promise.resolve({ ok: false, message: HOLIDAY_MESSAGES.timeout })}
+      />,
+    );
+    expect((await screen.findByRole("status")).textContent).toBe("Holiday info took too long to load.");
+    await addItem("E-7", "Harbor Hotel", "2026-10-28");
+    expect(screen.queryByText(/falls near/)).toBeNull();
   });
 });
