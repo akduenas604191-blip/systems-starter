@@ -1,8 +1,5 @@
 -- Lab 06: Asking the database a question
 -- Expense Deadline Tracker, Supabase project <your-project>-dev
--- Results below each query were run on 2026-12-01 against the seed data.
--- (Dates are relative to the day the seed was loaded.)
-
 
 -- 1. Every row in the main table, newest first
 -- Question: What open and submitted expense items do I have, newest charge first?
@@ -78,8 +75,6 @@ order by total_owed desc;
 -- 5. A question my real user asked in an interview
 -- Question: "Who do I chase first?" Which open items are closest to
 -- auto-approval, and when did I last contact that employee?
--- (Interview 1: individual, repeated follow-ups; Interview 3: be told
--- "before expenses reach automatic approval")
 select e.employee_code,
        e.department,
        i.merchant,
@@ -103,5 +98,3 @@ order by days_left;
 -- E-2177        | Operations      | Staples          |  58.23 |        10 | 2026-11-30
 -- MJ            | Marketing       | Panera Bread     |  74.80 |        33 |
 --
--- Reading it: the Uber item is already past auto-approval (-5 days).
--- E-1042 is next with $801.75 auto-approving tomorrow. MJ has never been contacted.

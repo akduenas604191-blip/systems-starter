@@ -89,6 +89,13 @@ describe("validateNewItem (S1 criteria 1, 6, 7)", () => {
     }
   });
 
+  it("accepts only initials or an ID as the employee (NFR-1, matches the database rule)", () => {
+    for (const employee of ["Jane Smith", "E_7", "ABCDEFGHIJKLM"]) {
+      expect(validateNewItem({ ...good, employee }, TODAY).ok).toBe(false);
+    }
+    expect(validateNewItem({ ...good, employee: "JS" }, TODAY).ok).toBe(true);
+  });
+
   it("rejects zero, negative, and non-number amounts", () => {
     for (const amount of ["0", "-5", "abc"]) {
       expect(validateNewItem({ ...good, amount }, TODAY).ok).toBe(false);

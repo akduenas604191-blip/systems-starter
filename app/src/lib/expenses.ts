@@ -126,6 +126,12 @@ export type NewItemInput = {
   type: ItemType;
 };
 
+// Same rule as the employee_code check in architecture/schema.sql: initials or an ID only,
+// never a full name (NFR-1).
+export const EMPLOYEE_CODE = /^[A-Za-z0-9-]{1,12}$/;
+export const EMPLOYEE_CODE_ERROR =
+  "Employee must be initials or an ID: letters, numbers, and dashes only, 12 characters or fewer.";
+
 export type ValidationResult =
   | { ok: true; item: Omit<ExpenseItem, "id" | "followUps" | "submittedOn"> }
   | { ok: false; errors: string[] };
@@ -138,6 +144,7 @@ export function validateNewItem(input: NewItemInput, today: string): ValidationR
   const amount = Number(amountText);
 
   if (employee === "") errors.push("Employee is required.");
+  else if (!EMPLOYEE_CODE.test(employee)) errors.push(EMPLOYEE_CODE_ERROR);
   if (merchant === "") errors.push("Merchant is required.");
   if (amountText === "" || !Number.isFinite(amount) || amount <= 0) {
     errors.push("Amount must be a number greater than 0.");

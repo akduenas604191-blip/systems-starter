@@ -83,5 +83,5 @@ create index on expense_items (employee_id);
 create index on follow_ups (employee_id);
 create index on follow_up_items (item_id);
 
--- Next step (not done here): turn on row level security and add policies
+-- Row level security, the policies, and the sign-up trigger are in policies.sql,
 -- so each signed-in user only sees rows where user_id = auth.uid().
