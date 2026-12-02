@@ -5,12 +5,10 @@ import {
   AUTO_APPROVE_DAYS,
   buildReminder,
   CHANNELS,
+  DEFAULT_SETTINGS,
   daysLeft,
-  deleteItem,
   groupOpenItems,
   ITEM_TYPES,
-  logFollowUp,
-  markSubmitted,
   money,
   sampleItems,
   shortDate,
@@ -18,7 +16,6 @@ import {
   statusOf,
   todayISO,
   TYPE_LABELS,
-  undoSubmitted,
   validateNewItem,
   validateSettings,
   type Channel,
@@ -28,7 +25,7 @@ import {
   type Settings,
   type Status,
 } from "@/lib/expenses";
-import { loadData, newId, saveData } from "@/lib/storage";
+import type { NewItem, TrackerStore } from "@/lib/db";
 
 const input =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
@@ -53,29 +50,69 @@ const EMPTY_FORM = {
   type: "card" as ItemType,
 };
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// `store` is where the data lives: Supabase in the app, an in-memory copy in the tests.
 // `today` can be passed in by tests; the app uses the real date.
-export default function Tracker({ today: fixedToday }: { today?: string }) {
+export default function Tracker({
+  store,
+  today: fixedToday,
+}: {
+  store: TrackerStore;
+  today?: string;
+}) {
   const [loaded, setLoaded] = useState(false);
   const [today, setToday] = useState(fixedToday ?? "");
   const [items, setItems] = useState<ExpenseItem[]>([]);
-  const [settings, setSettings] = useState<Settings>({ deadlineDays: 30, autoApproveDays: 45 });
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [error, setError] = useState<string | null>(null);
 
-  // Load saved data once, in the browser only (S1 criterion 5).
+  // Load this user's data from the database (S1 criterion 5).
   useEffect(() => {
-    const data = loadData();
-    setItems(data.items);
-    setSettings(data.settings);
-    if (!fixedToday) setToday(todayISO());
-    setLoaded(true);
-  }, [fixedToday]);
+    let cancelled = false;
+    store.load().then(
+      (data) => {
+        if (cancelled) return;
+        if (!fixedToday) setToday(todayISO());
+        setItems(data.items);
+        setSettings(data.settings);
+        setLoaded(true);
+      },
+      (e) => {
+        if (!cancelled) setError(`Couldn't load your data: ${errorText(e)}`);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [store, fixedToday]);
 
-  // Save every change.
-  useEffect(() => {
-    if (loaded) saveData({ items, settings });
-  }, [loaded, items, settings]);
+  // Runs one change against the database, then reloads so the screen shows what was saved.
+  // Returns false (and shows the error) if anything failed.
+  async function run(change: () => Promise<void>): Promise<boolean> {
+    try {
+      await change();
+      const data = await store.load();
+      setItems(data.items);
+      setSettings(data.settings);
+      setError(null);
+      return true;
+    } catch (e) {
+      setError(`Something went wrong: ${errorText(e)}. Reload the page to see what was saved.`);
+      return false;
+    }
+  }
 
   if (!loaded || today === "") {
-    return <p className="text-sm text-zinc-500">Loading…</p>;
+    return error ? (
+      <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+        {error}
+      </p>
+    ) : (
+      <p className="text-sm text-zinc-500">Loading…</p>
+    );
   }
 
   const groups = groupOpenItems(items, today, settings);
@@ -85,12 +122,15 @@ export default function Tracker({ today: fixedToday }: { today?: string }) {
 
   return (
     <div className="flex flex-col gap-8">
-      <SettingsForm settings={settings} onSave={setSettings} />
+      {error && (
+        <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700 dark:border-red-800 dark:text-red-400">
+          {error}
+        </p>
+      )}
 
-      <AddItemForm
-        today={today}
-        onAdd={(item) => setItems((current) => [...current, item])}
-      />
+      <SettingsForm settings={settings} onSave={(s) => run(() => store.saveSettings(s))} />
+
+      <AddItemForm today={today} onAdd={(item) => run(() => store.addItems([item]))} />
 
       <section className="flex flex-col gap-4" aria-labelledby="open-heading">
         <div className="flex items-baseline justify-between gap-3">
@@ -110,10 +150,19 @@ export default function Tracker({ today: fixedToday }: { today?: string }) {
               type="button"
               className={button}
               onClick={() =>
-                setItems((current) => [
-                  ...current,
-                  ...sampleItems(today).map((item) => ({ ...item, id: newId() })),
-                ])
+                run(() =>
+                  store.addItems(
+                    // The database gives each item its own id, so drop the sample ids.
+                    sampleItems(today).map(({ employee, department, merchant, amount, chargeDate, type }) => ({
+                      employee,
+                      department,
+                      merchant,
+                      amount,
+                      chargeDate,
+                      type,
+                    })),
+                  ),
+                )
               }
             >
               Load sample data
@@ -128,12 +177,10 @@ export default function Tracker({ today: fixedToday }: { today?: string }) {
                 today={today}
                 settings={settings}
                 onLogFollowUp={(channel) =>
-                  setItems((current) =>
-                    logFollowUp(current, group.employee, channel, new Date().toISOString()),
-                  )
+                  run(() => store.logFollowUp(group.employee, channel, new Date().toISOString()))
                 }
-                onSubmitted={(id) => setItems((current) => markSubmitted(current, id, today))}
-                onDelete={(id) => setItems((current) => deleteItem(current, id))}
+                onSubmitted={(id) => run(() => store.setSubmitted(id, today))}
+                onDelete={(id) => run(() => store.deleteItem(id))}
               />
             ))}
           </ul>
@@ -160,7 +207,7 @@ export default function Tracker({ today: fixedToday }: { today?: string }) {
                 <button
                   type="button"
                   className={button}
-                  onClick={() => setItems((current) => undoSubmitted(current, item.id))}
+                  onClick={() => run(() => store.setSubmitted(item.id, null))}
                 >
                   Undo
                 </button>
@@ -180,7 +227,7 @@ function SettingsForm({
   onSave,
 }: {
   settings: Settings;
-  onSave: (settings: Settings) => void;
+  onSave: (settings: Settings) => Promise<boolean>;
 }) {
   const [deadline, setDeadline] = useState(String(settings.deadlineDays));
   const [error, setError] = useState<string | null>(null);
@@ -194,13 +241,15 @@ function SettingsForm({
       </summary>
       <form
         className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
           const d = Number(deadline);
           const problem = validateSettings(d, AUTO_APPROVE_DAYS);
           setError(problem);
-          setSaved(problem === null);
-          if (problem === null) onSave({ deadlineDays: d, autoApproveDays: AUTO_APPROVE_DAYS });
+          setSaved(false);
+          if (problem === null) {
+            setSaved(await onSave({ deadlineDays: d, autoApproveDays: AUTO_APPROVE_DAYS }));
+          }
         }}
       >
         <label className="flex flex-col gap-1">
@@ -242,7 +291,13 @@ function SettingsForm({
 
 // ---------- Add item (S1 criteria 1, 6, 7) ----------
 
-function AddItemForm({ today, onAdd }: { today: string; onAdd: (item: ExpenseItem) => void }) {
+function AddItemForm({
+  today,
+  onAdd,
+}: {
+  today: string;
+  onAdd: (item: NewItem) => Promise<boolean>;
+}) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState<string[]>([]);
   const set = (field: keyof typeof EMPTY_FORM) => (value: string) =>
@@ -256,16 +311,16 @@ function AddItemForm({ today, onAdd }: { today: string; onAdd: (item: ExpenseIte
       <form
         noValidate
         className="grid grid-cols-1 gap-3 sm:grid-cols-3"
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
           const result = validateNewItem(form, today);
           if (!result.ok) {
             setErrors(result.errors);
             return;
           }
-          onAdd({ ...result.item, id: newId(), followUps: [], submittedOn: null });
           setErrors([]);
-          setForm({ ...EMPTY_FORM, type: form.type });
+          // Clear the form only once the item is saved, so nothing typed is lost on an error.
+          if (await onAdd(result.item)) setForm({ ...EMPTY_FORM, type: form.type });
         }}
       >
         <Field label="Employee (initials or ID)" value={form.employee} onChange={set("employee")} placeholder="e.g. E-1042" />
