@@ -290,7 +290,7 @@ export function buildReminder(group: EmployeeGroup, today: string, settings: Set
     `Hi ${group.employee}, you have ${count} open expense item${count === 1 ? "" : "s"} that still need${count === 1 ? "s" : ""} a report:`,
     ...lines,
   ];
-  if (group.items.some((item) => item.type === "reimbursement")) message.push(REIMBURSEMENT_LINE);
+  if (group.items.every((item) => item.type === "reimbursement")) message.push(REIMBURSEMENT_LINE);
   message.push(
     "Can you submit today? Reply with a photo of the receipt and I'll help get it attached. Thanks!",
   );
