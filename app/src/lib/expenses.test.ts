@@ -201,6 +201,28 @@ describe("follow-ups and closing items (S3)", () => {
   });
 });
 
+// Breaks one field at a time, so each error has to come from that field alone.
+describe("Acceptance criteria", () => {
+  const good = {
+    employee: "E-7",
+    department: "Ops",
+    merchant: "Taxi",
+    amount: "25.50",
+    chargeDate: "2026-11-18",
+    type: "card" as const,
+  };
+
+  it.each([
+    ["an empty employee", { employee: "" }, "Employee is required."],
+    ["an empty merchant", { merchant: "" }, "Merchant is required."],
+    ["an empty amount", { amount: "" }, "Amount must be a number greater than 0."],
+    ["an amount of 0", { amount: "0" }, "Amount must be a number greater than 0."],
+    ["an empty charge date", { chargeDate: "" }, "Charge date is required."],
+  ])("S1 criterion 6: rejects %s and names the field", (_what, bad, message) => {
+    expect(validateNewItem({ ...good, ...bad }, TODAY)).toEqual({ ok: false, errors: [message] });
+  });
+});
+
 // The date `daysAgo` days before TODAY.
 function shift(daysAgo: number): string {
   const d = new Date(Date.UTC(2026, 10, 20 - daysAgo));
