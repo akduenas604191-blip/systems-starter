@@ -210,3 +210,61 @@ describe("Holidays", () => {
     expect(screen.queryByText(/falls near/)).toBeNull();
   });
 });
+
+// Each name starts with the story and criterion in specs/user-stories.md that it checks.
+describe("Acceptance criteria", () => {
+  it("S1 criterion 4: changing the submission deadline recalculates an item's status", async () => {
+    render(<Tracker store={store} today={TODAY} />);
+    await screen.findByText("Add an open item");
+    await addItem("E-7", "Harbor Hotel", "2026-10-31"); // charged 20 days ago
+    expect(screen.getByText("On track")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText(/Report due/), { target: { value: "15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(await screen.findByText("Overdue")).toBeTruthy();
+    expect(screen.queryByText("On track")).toBeNull();
+  });
+
+  it("S1 criterion 7: rejects a future charge date and does not save the item", async () => {
+    const addItems = vi.fn(store.addItems);
+    render(<Tracker store={{ ...store, addItems }} today={TODAY} />);
+    await screen.findByText("Add an open item");
+    fill("Employee (initials or ID)", "E-7");
+    fill("Merchant", "Harbor Hotel");
+    fill("Amount ($)", "412.80");
+    fill("Charge date", "2026-11-21"); // one day after TODAY
+    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+
+    expect(screen.getByText(/Charge date can't be in the future/)).toBeTruthy();
+    expect(addItems).not.toHaveBeenCalled();
+    expect(screen.getByText("0 open items, 0 employees")).toBeTruthy();
+  });
+
+  it("S2 criterion 5: keeps the reminder on screen when the browser blocks copying", async () => {
+    setClipboard({ writeText: vi.fn().mockRejectedValue(new Error("blocked")) });
+    render(<Tracker store={store} today={TODAY} />);
+    await screen.findByText("Add an open item");
+    await addItem();
+    fireEvent.click(screen.getByRole("button", { name: "Write reminder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+
+    expect(await screen.findByText("Couldn't copy. Select the text and copy it yourself.")).toBeTruthy();
+    expect(screen.queryByText("Copied")).toBeNull();
+    const box = screen.getByLabelText("Reminder message") as HTMLTextAreaElement;
+    expect(box.value).toContain("Harbor Hotel, $412.80");
+  });
+
+  it("S3 criterion 5: Undo brings an item back with its follow-up history", async () => {
+    render(<Tracker store={store} today={TODAY} />);
+    await screen.findByText("Add an open item");
+    await addItem();
+    fireEvent.change(screen.getByLabelText("Channel"), { target: { value: "Text" } });
+    fireEvent.click(screen.getByRole("button", { name: "Log follow-up" }));
+    await screen.findByText(/via Text · 1 follow-up$/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Submitted" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("1 open item, 1 employee")).toBeTruthy();
+    expect(screen.getByText(/via Text · 1 follow-up$/)).toBeTruthy();
+  });
+});
