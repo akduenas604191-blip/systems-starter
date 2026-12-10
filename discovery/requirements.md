@@ -68,6 +68,7 @@ journey
 | FR-10 | Show how many items were submitted on time versus auto-approved each month | Could | Interviews 1 and 3 |
 | FR-11 | Send reminders and manager notifications automatically on a schedule | Won't (v1). Needs company IT approval and integrations with Teams, text, or the expense platform | Interviews 1 and 3 |
 | FR-12 | Change the expense platform's auto-approval rule | Won't. That's a policy decision, not a feature of this tool | Interview 1 |
+| FR-13 | Label an employee's pasted reply to a reminder as Will submit, Needs help, Disputes charge, Away / later, or Unclear, with a one-sentence reason | Could | Course lab (AI feature); supports FR-4 |
 
 ## Non-functional requirements
 | ID | Category (usability, security, performance, privacy, cost) | Requirement | Source |
