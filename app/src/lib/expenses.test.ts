@@ -7,6 +7,10 @@ import {
   logFollowUp,
   markSubmitted,
   REIMBURSEMENT_LINE,
+  sampleItems,
+  stageDays,
+  STAGES,
+  stageSummary,
   statusOf,
   daysLeft,
   undoSubmitted,
@@ -206,3 +210,47 @@ function shift(daysAgo: number): string {
   const d = new Date(Date.UTC(2026, 10, 20 - daysAgo));
   return d.toISOString().slice(0, 10);
 }
+
+describe("process flow (S7)", () => {
+  const today = "2026-11-20";
+
+  it("counts items and adds up money per stage (criterion 2)", () => {
+    const items = sampleItems(today);
+    expect(stageSummary(items, today, DEFAULT_SETTINGS)).toEqual([
+      { stage: "on_track", count: 2, total: 132.65 },
+      { stage: "overdue", count: 1, total: 128.5 },
+      { stage: "urgent", count: 2, total: 448.8 },
+      { stage: "past", count: 1, total: 289.99 },
+      { stage: "submitted", count: 0, total: 0 },
+    ]);
+  });
+
+  it("moves a submitted item out of its stage into Submitted (criterion 5)", () => {
+    const items = markSubmitted(sampleItems(today), "s4", today);
+    const summary = stageSummary(items, today, DEFAULT_SETTINGS);
+    expect(summary.find((s) => s.stage === "past")).toEqual({ stage: "past", count: 0, total: 0 });
+    expect(summary.find((s) => s.stage === "submitted")).toEqual({
+      stage: "submitted",
+      count: 1,
+      total: 289.99,
+    });
+  });
+
+  it("adds money in whole cents, with no rounding drift", () => {
+    const items = [0.1, 0.2, 0.3].map((amount, i) => ({ ...sampleItems(today)[4], id: `x${i}`, amount }));
+    expect(stageSummary(items, today, DEFAULT_SETTINGS)[0].total).toBe(0.6);
+  });
+
+  it("gives each stage's time frame from the settings (criterion 3)", () => {
+    expect(STAGES.map((s) => stageDays(s, DEFAULT_SETTINGS))).toEqual([
+      "Day 0–29",
+      "Day 30–39",
+      "Day 40–44",
+      "Day 45+",
+      null,
+    ]);
+    const late = { ...DEFAULT_SETTINGS, deadlineDays: 42 };
+    expect(stageDays("on_track", late)).toBe("Day 0–39");
+    expect(stageDays("overdue", late)).toBeNull(); // items go straight to Urgent
+  });
+});

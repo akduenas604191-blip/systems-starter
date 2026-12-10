@@ -12,6 +12,9 @@ import {
   money,
   sampleItems,
   shortDate,
+  STAGE_LABELS,
+  stageDays,
+  stageSummary,
   STATUS_LABELS,
   statusOf,
   todayISO,
@@ -23,6 +26,7 @@ import {
   type ExpenseItem,
   type ItemType,
   type Settings,
+  type Stage,
   type Status,
 } from "@/lib/expenses";
 import type { NewItem, TrackerStore } from "@/lib/db";
@@ -167,6 +171,8 @@ export default function Tracker({
         </p>
       )}
 
+      <ProcessFlow items={items} today={today} settings={settings} />
+
       <HolidayBox result={holidays} today={today} />
 
       <SettingsForm settings={settings} onSave={(s) => run(() => store.saveSettings(s))} />
@@ -260,6 +266,108 @@ export default function Tracker({
           </ul>
         )}
       </section>
+    </div>
+  );
+}
+
+// ---------- Process flow (S7) ----------
+
+// One color per stage, in the same color family as that status's label on the items. The color
+// is a 4px bar and an icon badge only; names and numbers stay in normal text color, and every
+// stage has an icon and a name, so color is never the only cue (S7 criterion 4).
+// On track, Overdue, and Urgent use the standard good / warning / critical status colors.
+// Past auto-approval and Submitted are grays on purpose: they're outside the active flow.
+const STAGE_STYLES: Record<Stage, { bar: string; badge: string; icon: string }> = {
+  on_track: { bar: "bg-[#0aac23]", badge: "bg-[#0aac23] text-white", icon: "✓" },
+  overdue: { bar: "bg-[#fbb315]", badge: "bg-[#fbb315] text-[#0b0b0b]", icon: "!" },
+  urgent: { bar: "bg-[#dc3c3d]", badge: "bg-[#dc3c3d] text-white", icon: "⚠" },
+  past: {
+    bar: "bg-[#3f3f46] dark:bg-[#d4d4d8]",
+    badge: "bg-[#3f3f46] text-white dark:bg-[#d4d4d8] dark:text-[#0b0b0b]",
+    icon: "✕",
+  },
+  submitted: {
+    bar: "bg-[#a1a1aa] dark:bg-[#71717a]",
+    badge: "bg-[#a1a1aa] text-[#0b0b0b] dark:bg-[#71717a] dark:text-white",
+    icon: "✉",
+  },
+};
+
+function ProcessFlow({
+  items,
+  today,
+  settings,
+}: {
+  items: ExpenseItem[];
+  today: string;
+  settings: Settings;
+}) {
+  const summary = stageSummary(items, today, settings);
+  const open = summary.filter((s) => s.stage !== "submitted");
+  const submitted = summary.find((s) => s.stage === "submitted")!;
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="flow-heading">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="flow-heading" className="text-lg font-semibold">
+          Process flow
+        </h2>
+        <p className="text-sm text-zinc-500">Days since the charge · items move right as time passes</p>
+      </div>
+      {/* Phone width: stages stack with ↓ arrows. Wider screens: one row of equal tiles with →
+          arrows in the gaps (NFR-6). Submitted sits apart, after a dashed divider. */}
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_1fr_1fr_1fr_auto]">
+        <ol className="contents">
+          {open.map((s, i) => (
+            <li key={s.stage} className="relative flex">
+              <StageTile summary={s} days={stageDays(s.stage, settings)} />
+              {i < open.length - 1 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-6 left-1/2 flex h-6 w-6 -translate-x-1/2 items-center justify-center text-zinc-400 md:-right-6 md:bottom-auto md:left-auto md:top-1/2 md:-translate-y-1/2 md:translate-x-0"
+                >
+                  <span className="md:hidden">↓</span>
+                  <span className="hidden md:inline">→</span>
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+        <div className="flex border-t border-dashed border-zinc-300 pt-6 md:w-40 md:border-l md:border-t-0 md:pl-6 md:pt-0 dark:border-zinc-700">
+          <StageTile summary={submitted} days="From any stage" />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function StageTile({ summary, days }: { summary: { stage: Stage; count: number; total: number }; days: string | null }) {
+  const style = STAGE_STYLES[summary.stage];
+  const label = STAGE_LABELS[summary.stage];
+  const items = `${summary.count} item${summary.count === 1 ? "" : "s"}`;
+  return (
+    <div
+      className="flex min-w-0 flex-1 flex-col overflow-hidden rounded border border-zinc-200 dark:border-zinc-800"
+      aria-label={`${label}: ${items}, ${money(summary.total)}`}
+    >
+      <div aria-hidden="true" className={`h-1 ${style.bar}`} />
+      <div className="flex flex-col gap-1 p-3">
+        <div className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${style.badge}`}
+          >
+            {style.icon}
+          </span>
+          <span className="text-sm font-medium">{label}</span>
+        </div>
+        <p className="text-xs text-zinc-500">{days ?? "—"}</p>
+        <p className="text-2xl font-semibold tabular-nums">
+          {summary.count}{" "}
+          <span className="text-sm font-normal text-zinc-500">{summary.count === 1 ? "item" : "items"}</span>
+        </p>
+        <p className="text-sm tabular-nums">{money(summary.total)}</p>
+      </div>
     </div>
   );
 }

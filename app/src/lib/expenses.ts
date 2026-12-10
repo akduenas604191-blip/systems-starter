@@ -270,6 +270,58 @@ export function deleteItem(items: ExpenseItem[], id: string): ExpenseItem[] {
   return items.filter((item) => item.id !== id);
 }
 
+// ---------- Process flow (S7) ----------
+
+// The stages in flow order. Open items move left to right as time passes; Submitted is how an
+// item leaves the flow, from any stage.
+export const STAGES = ["on_track", "overdue", "urgent", "past", "submitted"] as const;
+export type Stage = (typeof STAGES)[number];
+export const STAGE_LABELS: Record<Stage, string> = { ...STATUS_LABELS, submitted: "Submitted" };
+
+export type StageSummary = { stage: Stage; count: number; total: number };
+
+// How many items, and how much money, are in each stage (S7 criterion 2).
+export function stageSummary(
+  items: ExpenseItem[],
+  today: string,
+  settings: Settings,
+): StageSummary[] {
+  const cents = new Map<Stage, number>(STAGES.map((s) => [s, 0]));
+  const counts = new Map<Stage, number>(STAGES.map((s) => [s, 0]));
+  for (const item of items) {
+    const stage: Stage = item.submittedOn !== null ? "submitted" : statusOf(item, today, settings);
+    counts.set(stage, counts.get(stage)! + 1);
+    // Add in whole cents so totals don't pick up rounding errors.
+    cents.set(stage, cents.get(stage)! + Math.round(item.amount * 100));
+  }
+  return STAGES.map((stage) => ({
+    stage,
+    count: counts.get(stage)!,
+    total: cents.get(stage)! / 100,
+  }));
+}
+
+// The days-since-charge range each open stage covers, from the current settings
+// (S7 criterion 3). With the defaults: "Day 0–29", "Day 30–39", "Day 40–44", "Day 45+".
+// Returns null for Submitted, and for Overdue if the deadline is so late that items go
+// straight from On track to Urgent.
+export function stageDays(stage: Stage, settings: Settings): string | null {
+  const urgentFrom = settings.autoApproveDays - URGENT_WITHIN_DAYS;
+  const overdueFrom = Math.min(settings.deadlineDays, urgentFrom);
+  switch (stage) {
+    case "on_track":
+      return `Day 0–${overdueFrom - 1}`;
+    case "overdue":
+      return overdueFrom < urgentFrom ? `Day ${overdueFrom}–${urgentFrom - 1}` : null;
+    case "urgent":
+      return `Day ${urgentFrom}–${settings.autoApproveDays - 1}`;
+    case "past":
+      return `Day ${settings.autoApproveDays}+`;
+    case "submitted":
+      return null;
+  }
+}
+
 // ---------- Reminder message (S2) ----------
 
 export const REIMBURSEMENT_LINE =

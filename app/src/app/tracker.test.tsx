@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import Tracker from "./tracker";
 import { createMemoryStore } from "@/lib/memory-store";
 import type { TrackerStore } from "@/lib/db";
@@ -63,7 +63,8 @@ describe("Tracker", () => {
     await screen.findByText("Add an open item");
     await addItem();
     expect(screen.getByText(/3 days left/)).toBeTruthy();
-    expect(screen.getByText("Urgent")).toBeTruthy();
+    const row = screen.getByText("Harbor Hotel · $412.80").closest("li")!;
+    expect(within(row).getByText("Urgent")).toBeTruthy();
 
     // A fresh screen reading the same store, like reloading the page.
     cleanup();
@@ -323,5 +324,34 @@ describe("Classify reply (S5)", () => {
     expect(await screen.findByText(CLASSIFY_MESSAGES.failed)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Write reminder" }));
     expect(screen.getByLabelText("Reminder message")).toBeTruthy();
+  });
+});
+
+describe("Process flow (S7)", () => {
+  function tile(name: string) {
+    return screen.getByLabelText(new RegExp(`^${name}:`));
+  }
+
+  it("shows each stage's count, total, and time frame, and updates on submit (criteria 1–3, 5, 6)", async () => {
+    render(<Tracker store={store} today={TODAY} />);
+    expect(await screen.findByText("Process flow")).toBeTruthy();
+    // Empty tracker: every stage shows 0 and $0.00 (criterion 6).
+    expect(tile("Urgent").getAttribute("aria-label")).toBe("Urgent: 0 items, $0.00");
+
+    fireEvent.click(screen.getByRole("button", { name: "Load sample data" }));
+    await screen.findByText("6 open items, 4 employees");
+    expect(tile("On track").getAttribute("aria-label")).toBe("On track: 2 items, $132.65");
+    expect(tile("Overdue").getAttribute("aria-label")).toBe("Overdue: 1 item, $128.50");
+    expect(tile("Urgent").getAttribute("aria-label")).toBe("Urgent: 2 items, $448.80");
+    expect(tile("Past auto-approval").getAttribute("aria-label")).toBe("Past auto-approval: 1 item, $289.99");
+    expect(tile("Submitted").getAttribute("aria-label")).toBe("Submitted: 0 items, $0.00");
+    expect(tile("Overdue").textContent).toContain("Day 30–39");
+
+    // Mark the rental car (past auto-approval) submitted: it moves to Submitted.
+    const rental = screen.getByText("Rental car · $289.99").closest("li")!;
+    fireEvent.click(within(rental).getByRole("button", { name: "Submitted" }));
+    await screen.findByText("5 open items, 3 employees");
+    expect(tile("Past auto-approval").getAttribute("aria-label")).toBe("Past auto-approval: 0 items, $0.00");
+    expect(tile("Submitted").getAttribute("aria-label")).toBe("Submitted: 1 item, $289.99");
   });
 });

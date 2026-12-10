@@ -70,6 +70,7 @@ journey
 | FR-12 | Change the expense platform's auto-approval rule | Won't. That's a policy decision, not a feature of this tool | Interview 1 |
 | FR-13 | Label an employee's pasted reply to a reminder as Will submit, Needs help, Disputes charge, Away / later, or Unclear, with a one-sentence reason | Could | Course lab (AI feature); supports FR-4 |
 | FR-14 | Show the next few US public holidays and warn when an open item's report deadline or auto-approval date falls on or shortly after one | Could | Course lab (Lab 6, external API); supports FR-2 (holidays can delay submissions before auto-approval) |
+| FR-15 | Show how many open items, and how much money, are in each stage (On track, Overdue, Urgent, Past auto-approval), and how many have been submitted | Could | Interview 1 (one list of who is late and how close each item is to auto-approval); Interview 3 (wants to see outstanding reports without checking constantly) |
 
 ## Non-functional requirements
 | ID | Category (usability, security, performance, privacy, cost) | Requirement | Source |

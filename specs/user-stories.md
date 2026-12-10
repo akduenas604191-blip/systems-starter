@@ -100,3 +100,16 @@ Acceptance criteria:
 5. IF there are no upcoming holidays, THE SYSTEM SHALL show "No upcoming holidays found."
 6. IF the holiday service is down, takes longer than 5 seconds, or sends data in an unexpected format, THE SYSTEM SHALL show "Holiday info is unavailable right now.", "Holiday info took too long to load.", or "Holiday info came back in an unexpected format." in the box, show no holiday warnings, and the rest of the tracker SHALL keep working.
 7. THE SYSTEM SHALL get holidays only through its own /api/holidays route, which calls the Nager.Date public holiday API from the server and keeps a successful answer for a day.
+
+### S7 (FR-15): See the process flow at a glance
+
+As the **expense compliance specialist**, I want **a color-coded process flow showing how many items, and how much money, are in each stage** so that **I can see where items are piling up and how much is close to auto-approving without review**.
+
+Acceptance criteria:
+1. WHEN the tracker is shown, THE SYSTEM SHALL show a "Process flow" section at the top of the page with the stages On track → Overdue → Urgent → Past auto-approval in that order, and Submitted shown apart from them as the way items leave the flow.
+2. THE SYSTEM SHALL show each stage's number of items and their total amount, placing each open item by the status rules at the top of this file and counting every submitted item under Submitted.
+3. THE SYSTEM SHALL show each open stage's time frame in days since the charge, from the current Settings (with the defaults: On track day 0–29, Overdue day 30–39, Urgent day 40–44, Past auto-approval day 45+).
+4. THE SYSTEM SHALL give each stage its own color, in the same color family as that status's label on the items, together with an icon and the stage name, so color is never the only cue.
+5. WHEN an item is added, submitted, undone, or deleted, or the submission deadline changes, THE SYSTEM SHALL update the counts, totals, and time frames.
+6. IF a stage has no items, THE SYSTEM SHALL show 0 items and $0.00 for it.
+7. On a phone-width screen, THE SYSTEM SHALL stack the stages vertically (NFR-6).
