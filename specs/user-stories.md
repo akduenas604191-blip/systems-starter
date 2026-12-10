@@ -85,3 +85,18 @@ Acceptance criteria:
 6. IF the AI request fails, takes longer than 30 seconds, or returns something other than one of the five labels, THE SYSTEM SHALL show "Couldn't classify this reply right now. Read it and decide yourself." and the rest of the tracker SHALL keep working.
 7. THE SYSTEM SHALL NOT change any item's status based on the label; the compliance specialist decides what to do.
 8. IF the request does not come from a signed-in user, THE SYSTEM SHALL refuse it and SHALL NOT call the AI.
+
+### S6 (FR-14): Warn about deadlines near holidays
+
+As the **expense compliance specialist**, I want **to see upcoming holidays and be warned when an item's deadline lands near one** so that **I can chase that employee earlier, before a long weekend eats the days they had left**.
+
+**Terms:** an item's **deadline** is its charge date plus the submission deadline (Settings, default 30 days); its **auto-approval date** is its charge date plus 45 days. A date is **near** a holiday if it falls on the holiday or up to 3 days after it.
+
+Acceptance criteria:
+1. WHEN the tracker opens, THE SYSTEM SHALL show an "Upcoming holidays" box listing the next 3 US public holidays on or after today, soonest first, each with its date and name.
+2. WHILE the holidays are loading, THE SYSTEM SHALL show "Loading holidays…" in the box.
+3. WHEN an open item's deadline or auto-approval date is still to come and is near a holiday, THE SYSTEM SHALL show "⚠ Deadline falls near <holiday>." or "⚠ Auto-approval falls near <holiday>." under that item.
+4. THE SYSTEM SHALL NOT warn about a deadline or auto-approval date that has already passed.
+5. IF there are no upcoming holidays, THE SYSTEM SHALL show "No upcoming holidays found."
+6. IF the holiday service is down, takes longer than 5 seconds, or sends data in an unexpected format, THE SYSTEM SHALL show "Holiday info is unavailable right now.", "Holiday info took too long to load.", or "Holiday info came back in an unexpected format." in the box, show no holiday warnings, and the rest of the tracker SHALL keep working.
+7. THE SYSTEM SHALL get holidays only through its own /api/holidays route, which calls the Nager.Date public holiday API from the server and keeps a successful answer for a day.
