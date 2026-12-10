@@ -28,6 +28,13 @@ import {
 import type { NewItem, TrackerStore } from "@/lib/db";
 import { holidaysFrom, holidayWarnings, type Holiday, type HolidayResult } from "@/lib/holidays";
 import { loadHolidays as loadHolidaysFromApi } from "@/lib/holiday-client";
+import {
+  ESCALATION_MESSAGES,
+  escalationFacts,
+  missingMerchants,
+  type EscalationFacts,
+} from "@/lib/escalation";
+import { requestEscalation, type EscalationResult } from "@/lib/escalation-client";
 
 const input =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
@@ -59,14 +66,17 @@ function errorText(error: unknown): string {
 // `store` is where the data lives: Supabase in the app, an in-memory copy in the tests.
 // `today` can be passed in by tests; the app uses the real date.
 // `loadHolidays` can also be swapped by tests; the app calls /api/holidays.
+// `writeEscalation` likewise; the app calls /api/escalation, which asks Claude (S4).
 export default function Tracker({
   store,
   today: fixedToday,
   loadHolidays = loadHolidaysFromApi,
+  writeEscalation = requestEscalation,
 }: {
   store: TrackerStore;
   today?: string;
   loadHolidays?: () => Promise<HolidayResult>;
+  writeEscalation?: (facts: EscalationFacts) => Promise<EscalationResult>;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [today, setToday] = useState(fixedToday ?? "");
@@ -197,6 +207,7 @@ export default function Tracker({
                 today={today}
                 settings={settings}
                 holidays={holidays?.ok ? holidays.holidays : []}
+                writeEscalation={writeEscalation}
                 onLogFollowUp={(channel) =>
                   run(() => store.logFollowUp(group.employee, channel, new Date().toISOString()))
                 }
@@ -442,6 +453,7 @@ function EmployeeCard({
   today,
   settings,
   holidays,
+  writeEscalation,
   onLogFollowUp,
   onSubmitted,
   onDelete,
@@ -450,6 +462,7 @@ function EmployeeCard({
   today: string;
   settings: Settings;
   holidays: Holiday[];
+  writeEscalation: (facts: EscalationFacts) => Promise<EscalationResult>;
   onLogFollowUp: (channel: Channel) => void;
   onSubmitted: (id: string) => void;
   onDelete: (id: string) => void;
@@ -461,6 +474,30 @@ function EmployeeCard({
   const uid = useId();
   const reminder = buildReminder(group, today, settings);
   const departments = [...new Set(group.items.map((i) => i.department).filter(Boolean))];
+
+  const [escalation, setEscalation] = useState<EscalationState>({ state: "idle" });
+
+  // S4: ask Claude for the escalation, then check it mentions every item (criterion 7).
+  async function escalate() {
+    const facts = escalationFacts(group, today, settings);
+    setEscalation({ state: "writing" });
+    const result = await writeEscalation(facts);
+    setEscalation(
+      result.ok
+        ? { state: "done", text: result.message, missing: missingMerchants(result.message, facts), copy: "idle" }
+        : { state: "failed", error: result.message },
+    );
+  }
+
+  async function copyEscalation() {
+    if (escalation.state !== "done") return;
+    try {
+      await navigator.clipboard.writeText(escalation.text);
+      setEscalation({ ...escalation, copy: "copied" });
+    } catch {
+      setEscalation({ ...escalation, copy: "failed" });
+    }
+  }
 
   async function copy() {
     try {
@@ -497,6 +534,14 @@ function EmployeeCard({
             }}
           >
             {showReminder ? "Hide reminder" : "Write reminder"}
+          </button>
+          <button
+            type="button"
+            className={`${button} disabled:opacity-50`}
+            disabled={escalation.state === "writing"}
+            onClick={escalate}
+          >
+            {escalation.state === "writing" ? "Writing…" : "Write escalation"}
           </button>
           <label className="sr-only" htmlFor={`${uid}-channel`}>
             Channel
@@ -537,6 +582,48 @@ function EmployeeCard({
             <span aria-live="polite" className="text-sm">
               {copyState === "copied" && "Copied"}
               {copyState === "failed" && "Couldn't copy. Select the text and copy it yourself."}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {escalation.state === "failed" && (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          {escalation.error}
+        </p>
+      )}
+      {escalation.state === "done" && (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-zinc-500">
+            Escalation to the {departments[0] ? `${departments[0]} ` : ""}manager, written by AI.
+            Read it before you send it.
+          </p>
+          {escalation.missing.length > 0 && (
+            <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">
+              ⚠ {ESCALATION_MESSAGES.missing}
+            </p>
+          )}
+          <label className="sr-only" htmlFor={`${uid}-escalation`}>
+            Escalation message
+          </label>
+          <textarea
+            id={`${uid}-escalation`}
+            value={escalation.text}
+            onChange={(e) => setEscalation({ ...escalation, text: e.target.value })}
+            rows={group.items.length * 2 + 8}
+            className={`${input} text-sm`}
+          />
+          <div className="flex items-center gap-3">
+            <button type="button" className={primary} onClick={copyEscalation}>
+              Copy escalation
+            </button>
+            <button type="button" className={button} onClick={() => setEscalation({ state: "idle" })}>
+              Close
+            </button>
+            <span aria-live="polite" className="text-sm">
+              {escalation.copy === "copied" && "Copied"}
+              {escalation.copy === "failed" &&
+                "Couldn't copy. Select the text and copy it yourself."}
             </span>
           </div>
         </div>
@@ -597,6 +684,12 @@ function EmployeeCard({
     </li>
   );
 }
+
+type EscalationState =
+  | { state: "idle" }
+  | { state: "writing" }
+  | { state: "failed"; error: string }
+  | { state: "done"; text: string; missing: string[]; copy: "idle" | "copied" | "failed" };
 
 // 1 -> "1 open item", 2 -> "2 open items"
 function countLabel(n: number, word: string): string {

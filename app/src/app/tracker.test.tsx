@@ -4,6 +4,7 @@ import Tracker from "./tracker";
 import { createMemoryStore } from "@/lib/memory-store";
 import type { TrackerStore } from "@/lib/db";
 import { HOLIDAY_MESSAGES, type HolidayResult } from "@/lib/holidays";
+import { ESCALATION_MESSAGES } from "@/lib/escalation";
 
 const TODAY = "2026-11-20";
 
@@ -208,5 +209,63 @@ describe("Holidays", () => {
     expect((await screen.findByRole("status")).textContent).toBe("Holiday info took too long to load.");
     await addItem("E-7", "Harbor Hotel", "2026-10-28");
     expect(screen.queryByText(/falls near/)).toBeNull();
+  });
+});
+
+describe("Escalation (S4)", () => {
+  // A fake in place of /api/escalation, so these tests never call Claude.
+  function fakeWriter(result: { ok: boolean; message: string }) {
+    let finish: () => void = () => {};
+    const writer = vi.fn(
+      () => new Promise<typeof result>((resolve) => (finish = () => resolve(result))),
+    );
+    return { writer, finish: () => finish() };
+  }
+
+  it("shows Writing… then the message, and copies it (criteria 1, 5, 8)", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    setClipboard({ writeText });
+    const { writer, finish } = fakeWriter({ ok: true, message: "Hi,\n• Harbor Hotel, $412.80\nThanks," });
+    render(<Tracker store={store} today={TODAY} writeEscalation={writer} />);
+    await screen.findByText("Add an open item");
+    await addItem();
+
+    fireEvent.click(screen.getByRole("button", { name: "Write escalation" }));
+    const busy = screen.getByRole("button", { name: "Writing…" }) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    expect(writer).toHaveBeenCalledWith(
+      expect.objectContaining({ employee: "E-7", items: [expect.objectContaining({ merchant: "Harbor Hotel" })] }),
+    );
+
+    finish();
+    const box = (await screen.findByLabelText("Escalation message")) as HTMLTextAreaElement;
+    expect(box.value).toContain("Harbor Hotel");
+    expect(screen.queryByText(/may be missing an item/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Copy escalation" }));
+    expect(await screen.findByText("Copied")).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith(box.value);
+  });
+
+  it("warns when the message leaves out an item (criterion 7)", async () => {
+    const { writer, finish } = fakeWriter({ ok: true, message: "Hi, please follow up. Thanks," });
+    render(<Tracker store={store} today={TODAY} writeEscalation={writer} />);
+    await screen.findByText("Add an open item");
+    await addItem();
+    fireEvent.click(screen.getByRole("button", { name: "Write escalation" }));
+    finish();
+    expect(await screen.findByText(/Check this message: it may be missing an item\./)).toBeTruthy();
+  });
+
+  it("shows the failure message and the tracker keeps working (criterion 6)", async () => {
+    const { writer, finish } = fakeWriter({ ok: false, message: ESCALATION_MESSAGES.failed });
+    render(<Tracker store={store} today={TODAY} writeEscalation={writer} />);
+    await screen.findByText("Add an open item");
+    await addItem();
+    fireEvent.click(screen.getByRole("button", { name: "Write escalation" }));
+    finish();
+    expect(await screen.findByText(ESCALATION_MESSAGES.failed)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Write escalation" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Write reminder" }));
+    expect(screen.getByLabelText("Reminder message")).toBeTruthy();
   });
 });

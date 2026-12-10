@@ -49,3 +49,18 @@ Acceptance criteria:
 5. WHEN the compliance specialist clicks "Undo" on a submitted item, THE SYSTEM SHALL move it back to the open list with its follow-up history unchanged.
 6. WHEN the compliance specialist clicks "Delete" on an item, THE SYSTEM SHALL ask "Delete this item?" and remove it only after the compliance specialist confirms.
 7. IF the compliance specialist cancels the delete, THE SYSTEM SHALL keep the item unchanged.
+
+### S4 (FR-5): Write an AI escalation message to the manager
+
+As the **expense compliance specialist**, I want **an escalation message to an employee's manager, written for me by AI, listing that employee's open items and days left** so that **the manager can step in before the expenses auto-approve, without me writing each escalation from scratch**.
+
+Acceptance criteria:
+1. WHEN the compliance specialist clicks "Write escalation" for an employee, THE SYSTEM SHALL show a message addressed to the manager of the employee's department that names the employee (initials or ID) and lists each of their open items with merchant, amount, charge date, and days left.
+2. THE SYSTEM SHALL include in the message how many times the employee has been followed up and the date of the last follow-up, or say they haven't been contacted yet.
+3. WHEN an item in the escalation is past auto-approval, THE SYSTEM SHALL describe it as "past the auto-approval date" instead of giving days left.
+4. THE SYSTEM SHALL send the AI only the employee's initials or ID, department, and item details (merchant, amount, charge date, days left, type, follow-ups). It SHALL NOT send names, emails, or phone numbers (NFR-1).
+5. WHILE the message is being written, THE SYSTEM SHALL show "Writing…" and disable the button.
+6. IF the AI request fails or takes longer than 30 seconds, THE SYSTEM SHALL show "Couldn't write the escalation right now. Try again, or send the reminder instead." and the rest of the tracker SHALL keep working.
+7. IF the written message leaves out any open item's merchant, THE SYSTEM SHALL show "Check this message: it may be missing an item." above it.
+8. WHEN the compliance specialist clicks "Copy", THE SYSTEM SHALL copy the message and show "Copied", or show "Couldn't copy. Select the text and copy it yourself." if copying fails.
+9. IF the request does not come from a signed-in user, THE SYSTEM SHALL refuse it and SHALL NOT call the AI.

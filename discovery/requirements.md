@@ -72,11 +72,11 @@ journey
 ## Non-functional requirements
 | ID | Category (usability, security, performance, privacy, cost) | Requirement | Source |
 |---|---|---|---|
-| NFR-1 | Privacy | v1 stores no real employee names: initials or employee IDs only. All data stays in the compliance specialist's browser | Course rule; Interview 1 |
+| NFR-1 | Privacy | v1 stores no real employee names: initials or employee IDs only. | Course rule; Interview 1 |
 | NFR-2 | Usability | Writing and copying a reminder for one employee takes 3 clicks or fewer | Interview 1 (repetitive work) |
 | NFR-3 | Security | Every logged follow-up keeps its date and time, so there's a record of who was contacted and when | Interviews 1 and 3 |
 | NFR-4 | Privacy | When managers get access (FR-6), each manager sees only their own department's employees | Interview 3 |
-| NFR-5 | Cost | Runs on free hosting (Vercel Hobby) with no paid services | Project constraint |
+| NFR-5 | Cost | Runs on free hosting (Vercel Hobby) with no paid services | Project constraint |accepted a small per-use  cost and that only initials and item details leave the app
 | NFR-6 | Usability | Works on a phone-width screen as well as a laptop | Interview 2 (wants to work from a phone) |
 
 ## Riskiest assumption
