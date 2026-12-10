@@ -64,3 +64,24 @@ Acceptance criteria:
 7. IF the written message leaves out any open item's merchant, THE SYSTEM SHALL show "Check this message: it may be missing an item." above it.
 8. WHEN the compliance specialist clicks "Copy", THE SYSTEM SHALL copy the message and show "Copied", or show "Couldn't copy. Select the text and copy it yourself." if copying fails.
 9. IF the request does not come from a signed-in user, THE SYSTEM SHALL refuse it and SHALL NOT call the AI.
+
+### S5: Classify an employee's reply with AI
+
+As the **expense compliance specialist**, I want **AI to label an employee's reply to a reminder** so that **I can see at a glance what to do next: wait, help them, look into a dispute, or plan around their absence**.
+
+Labels:
+- **Will submit**: the employee says they'll submit or already did.
+- **Needs help**: they can't find a receipt, don't remember the business purpose, or don't know how to submit.
+- **Disputes charge**: they say the charge isn't theirs or isn't a business expense.
+- **Away / later**: they're traveling or out of office, or give a later date.
+- **Unclear**: the reply fits none of the above.
+
+Acceptance criteria:
+1. WHEN the compliance specialist pastes an employee's reply into an employee's card and clicks "Classify", THE SYSTEM SHALL show exactly one of the five labels as a chip, with a one-sentence reason.
+2. IF the reply box is empty, THE SYSTEM SHALL show "Paste the employee's reply first." and SHALL NOT call the AI.
+3. IF the reply is longer than 2,000 characters, THE SYSTEM SHALL show "That reply is too long (2,000 characters max)." and SHALL NOT call the AI.
+4. THE SYSTEM SHALL show "Remove names, emails, and phone numbers before classifying." next to the reply box, and SHALL send the AI only the reply text (NFR-1).
+5. WHILE the reply is being classified, THE SYSTEM SHALL show "Classifying…" and disable the button.
+6. IF the AI request fails, takes longer than 30 seconds, or returns something other than one of the five labels, THE SYSTEM SHALL show "Couldn't classify this reply right now. Read it and decide yourself." and the rest of the tracker SHALL keep working.
+7. THE SYSTEM SHALL NOT change any item's status based on the label; the compliance specialist decides what to do.
+8. IF the request does not come from a signed-in user, THE SYSTEM SHALL refuse it and SHALL NOT call the AI.

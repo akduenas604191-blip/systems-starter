@@ -5,13 +5,12 @@
 //
 // The sign-in check comes first, so a stranger who finds this URL can't spend our API credits.
 import Anthropic from "@anthropic-ai/sdk";
-import { createClient } from "@supabase/supabase-js";
+import { isSignedIn } from "@/lib/auth-server";
 import { ESCALATION_MESSAGES, parseEscalationFacts } from "@/lib/escalation";
 import { writeEscalation } from "@/lib/escalation-api";
 
 export async function POST(request: Request) {
-  const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
-  if (!token || !(await isSignedIn(token))) {
+  if (!(await isSignedIn(request))) {
     return Response.json({ error: ESCALATION_MESSAGES.signedOut }, { status: 401 });
   }
 
@@ -35,16 +34,4 @@ export async function POST(request: Request) {
     console.error("[api/escalation]", error instanceof Error ? error.message : error);
     return Response.json({ error: ESCALATION_MESSAGES.failed }, { status: 502 });
   }
-}
-
-// Asks Supabase whether the token belongs to a real, signed-in user.
-async function isSignedIn(token: string): Promise<boolean> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return false;
-  const supabase = createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data, error } = await supabase.auth.getUser(token);
-  return !error && data.user !== null;
 }

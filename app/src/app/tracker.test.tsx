@@ -5,6 +5,8 @@ import { createMemoryStore } from "@/lib/memory-store";
 import type { TrackerStore } from "@/lib/db";
 import { HOLIDAY_MESSAGES, type HolidayResult } from "@/lib/holidays";
 import { ESCALATION_MESSAGES } from "@/lib/escalation";
+import { CLASSIFY_MESSAGES } from "@/lib/reply-labels";
+import type { ClassifyResponse } from "@/lib/classify-client";
 
 const TODAY = "2026-11-20";
 
@@ -265,6 +267,60 @@ describe("Escalation (S4)", () => {
     finish();
     expect(await screen.findByText(ESCALATION_MESSAGES.failed)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Write escalation" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Write reminder" }));
+    expect(screen.getByLabelText("Reminder message")).toBeTruthy();
+  });
+});
+
+describe("Classify reply (S5)", () => {
+  async function openPanel(classifyReply: (reply: string) => Promise<ClassifyResponse>) {
+    render(<Tracker store={store} today={TODAY} classifyReply={classifyReply} />);
+    await screen.findByText("Add an open item");
+    await addItem();
+    fireEvent.click(screen.getByRole("button", { name: "Classify reply" }));
+    expect(screen.getByText(CLASSIFY_MESSAGES.privacy)).toBeTruthy(); // criterion 4
+  }
+
+  it("shows Classifying…, then the label chip and reason (criteria 1 and 5)", async () => {
+    let finish: () => void = () => {};
+    const classify = vi.fn(
+      () =>
+        new Promise<ClassifyResponse>(
+          (resolve) =>
+            (finish = () =>
+              resolve({ ok: true, classification: { label: "Away / later", reason: "On leave until the 30th." } })),
+        ),
+    );
+    await openPanel(classify);
+    fireEvent.change(screen.getByLabelText("Employee's reply"), {
+      target: { value: "  I'm on leave until the 30th  " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Classify" }));
+    expect((screen.getByRole("button", { name: "Classifying…" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(classify).toHaveBeenCalledWith("I'm on leave until the 30th");
+    finish();
+    expect(await screen.findByText("Away / later")).toBeTruthy();
+    expect(screen.getByText("On leave until the 30th.")).toBeTruthy();
+    // The label is only a suggestion: the item is still open (criterion 7).
+    expect(screen.getByText("1 open item, 1 employee")).toBeTruthy();
+  });
+
+  it("doesn't call the AI for an empty or too-long reply (criteria 2 and 3)", async () => {
+    const classify = vi.fn();
+    await openPanel(classify);
+    fireEvent.click(screen.getByRole("button", { name: "Classify" }));
+    expect(screen.getByText(CLASSIFY_MESSAGES.empty)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Employee's reply"), { target: { value: "x".repeat(2001) } });
+    fireEvent.click(screen.getByRole("button", { name: "Classify" }));
+    expect(screen.getByText(CLASSIFY_MESSAGES.tooLong)).toBeTruthy();
+    expect(classify).not.toHaveBeenCalled();
+  });
+
+  it("shows the failure message and the tracker keeps working (criterion 6)", async () => {
+    await openPanel(() => Promise.resolve({ ok: false, message: CLASSIFY_MESSAGES.failed }));
+    fireEvent.change(screen.getByLabelText("Employee's reply"), { target: { value: "ok" } });
+    fireEvent.click(screen.getByRole("button", { name: "Classify" }));
+    expect(await screen.findByText(CLASSIFY_MESSAGES.failed)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Write reminder" }));
     expect(screen.getByLabelText("Reminder message")).toBeTruthy();
   });

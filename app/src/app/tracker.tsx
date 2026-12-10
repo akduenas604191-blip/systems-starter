@@ -35,6 +35,14 @@ import {
   type EscalationFacts,
 } from "@/lib/escalation";
 import { requestEscalation, type EscalationResult } from "@/lib/escalation-client";
+import { requestClassification, type ClassifyResponse } from "@/lib/classify-client";
+import {
+  CLASSIFY_MESSAGES,
+  REPLY_MAX_CHARS,
+  replyProblem,
+  type ReplyClassification,
+  type ReplyLabel,
+} from "@/lib/reply-labels";
 
 const input =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
@@ -67,16 +75,19 @@ function errorText(error: unknown): string {
 // `today` can be passed in by tests; the app uses the real date.
 // `loadHolidays` can also be swapped by tests; the app calls /api/holidays.
 // `writeEscalation` likewise; the app calls /api/escalation, which asks Claude (S4).
+// `classifyReply` likewise; the app calls /api/classify, which asks Claude (S5).
 export default function Tracker({
   store,
   today: fixedToday,
   loadHolidays = loadHolidaysFromApi,
   writeEscalation = requestEscalation,
+  classifyReply = requestClassification,
 }: {
   store: TrackerStore;
   today?: string;
   loadHolidays?: () => Promise<HolidayResult>;
   writeEscalation?: (facts: EscalationFacts) => Promise<EscalationResult>;
+  classifyReply?: (reply: string) => Promise<ClassifyResponse>;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [today, setToday] = useState(fixedToday ?? "");
@@ -208,6 +219,7 @@ export default function Tracker({
                 settings={settings}
                 holidays={holidays?.ok ? holidays.holidays : []}
                 writeEscalation={writeEscalation}
+                classifyReply={classifyReply}
                 onLogFollowUp={(channel) =>
                   run(() => store.logFollowUp(group.employee, channel, new Date().toISOString()))
                 }
@@ -454,6 +466,7 @@ function EmployeeCard({
   settings,
   holidays,
   writeEscalation,
+  classifyReply,
   onLogFollowUp,
   onSubmitted,
   onDelete,
@@ -463,6 +476,7 @@ function EmployeeCard({
   settings: Settings;
   holidays: Holiday[];
   writeEscalation: (facts: EscalationFacts) => Promise<EscalationResult>;
+  classifyReply: (reply: string) => Promise<ClassifyResponse>;
   onLogFollowUp: (channel: Channel) => void;
   onSubmitted: (id: string) => void;
   onDelete: (id: string) => void;
@@ -476,6 +490,7 @@ function EmployeeCard({
   const departments = [...new Set(group.items.map((i) => i.department).filter(Boolean))];
 
   const [escalation, setEscalation] = useState<EscalationState>({ state: "idle" });
+  const [showClassify, setShowClassify] = useState(false);
 
   // S4: ask Claude for the escalation, then check it mentions every item (criterion 7).
   async function escalate() {
@@ -543,6 +558,14 @@ function EmployeeCard({
           >
             {escalation.state === "writing" ? "Writing…" : "Write escalation"}
           </button>
+          <button
+            type="button"
+            className={button}
+            aria-expanded={showClassify}
+            onClick={() => setShowClassify((s) => !s)}
+          >
+            {showClassify ? "Hide classify" : "Classify reply"}
+          </button>
           <label className="sr-only" htmlFor={`${uid}-channel`}>
             Channel
           </label>
@@ -586,6 +609,8 @@ function EmployeeCard({
           </div>
         </div>
       )}
+
+      {showClassify && <ClassifyPanel id={`${uid}-classify`} classifyReply={classifyReply} />}
 
       {escalation.state === "failed" && (
         <p role="alert" className="text-sm text-red-700 dark:text-red-400">
@@ -682,6 +707,88 @@ function EmployeeCard({
         })}
       </ul>
     </li>
+  );
+}
+
+// ---------- Classify an employee's reply (S5) ----------
+
+const LABEL_STYLES: Record<ReplyLabel, string> = {
+  "Will submit": "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200",
+  "Needs help": "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200",
+  "Disputes charge": "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200",
+  "Away / later": "bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-200",
+  Unclear: "bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100",
+};
+
+function ClassifyPanel({
+  id,
+  classifyReply,
+}: {
+  id: string;
+  classifyReply: (reply: string) => Promise<ClassifyResponse>;
+}) {
+  const [reply, setReply] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<ReplyClassification | null>(null);
+
+  async function classify() {
+    setResult(null);
+    // Empty or too long: say so without calling the AI (criteria 2 and 3).
+    const problem = replyProblem(reply);
+    setError(problem);
+    if (problem) return;
+    setBusy(true);
+    const response = await classifyReply(reply.trim());
+    setBusy(false);
+    if (response.ok) setResult(response.classification);
+    else setError(response.message);
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded border border-zinc-200 p-3 dark:border-zinc-800">
+      <label htmlFor={id} className="text-sm font-medium">
+        Employee&apos;s reply
+      </label>
+      <p className="text-xs text-zinc-500">{CLASSIFY_MESSAGES.privacy}</p>
+      <textarea
+        id={id}
+        value={reply}
+        onChange={(e) => setReply(e.target.value)}
+        rows={3}
+        maxLength={REPLY_MAX_CHARS + 500}
+        className={`${input} text-sm`}
+        placeholder="Paste their Teams message or text here"
+      />
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          className={`${primary} disabled:opacity-50`}
+          disabled={busy}
+          onClick={classify}
+        >
+          {busy ? "Classifying…" : "Classify"}
+        </button>
+        {result && (
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs font-medium ${LABEL_STYLES[result.label]}`}
+          >
+            {result.label}
+          </span>
+        )}
+      </div>
+      {result && (
+        <p className="text-sm">
+          <span className="text-zinc-500">Why: </span>
+          {result.reason}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 
