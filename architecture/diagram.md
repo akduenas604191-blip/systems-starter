@@ -1,7 +1,8 @@
 # Architecture diagrams: Expense Deadline Tracker
 
-Built from `code-base-analysis.md` and `data-flow.md`. Diagram 1 is the app as it runs today
-(v1). Diagram 2 is the plan for after Supabase is added in Lab 6.
+Built from `code-base-analysis.md` and `data-flow.md`. Diagram 1 is v1, the app before Lab 6,
+when all data stayed in the browser. Diagram 2 is the app **as built** at the end of Lab 8, drawn
+from the real code: Supabase sign-in and database, plus three server routes.
 
 **How to read them:** each box is a piece of the system, and each grey area groups the pieces
 that run in the same place. Solid arrows are requests and responses while someone uses the app,
@@ -14,7 +15,7 @@ not while someone uses it.
 
 ---
 
-## Diagram 1: Today (v1, data in the browser)
+## Diagram 1: v1, before Lab 6 (data in the browser)
 
 ```mermaid
 flowchart LR
@@ -83,89 +84,113 @@ flowchart LR
 
 ---
 
-## Diagram 2: After Lab 6 (planned, with Supabase)
+## Diagram 2: As built (end of Lab 8)
 
-> **This is a plan, not the built system.** Draw it again from the real code once Lab 6 is done.
-> It assumes the browser talks to Supabase **through your Next.js server code** (option A below).
-> That's a design choice you still need to make.
+> Drawn from the code in `app/src`. In Lab 6 the plan showed the browser reaching Supabase
+> **through the server** (Option A). The app was built with **Option B**: the browser talks to
+> Supabase directly, and Row Level Security protects the data. Outside APIs (holidays and
+> Anthropic) are called only from server routes.
 
 ```mermaid
 flowchart LR
     User(["Compliance specialist"])
 
-    subgraph Browser["User's browser (any computer)"]
+    subgraph Browser["User's browser"]
         direction TB
-        Tracker["Tracker component<br/>src/app/tracker.tsx<br/>(the screen)"]
-        Cookie[("Sign-in cookie<br/>(who you are, NOT your data)")]
+        Gate["Sign-in screen<br/>src/app/auth-gate.tsx"]
+        Tracker["Tracker screen<br/>src/app/tracker.tsx"]
+        DBLib["Database calls<br/>src/lib/db.ts<br/>publishable Supabase key"]
+        Session[("Supabase session<br/>who you are, not your data")]
+        Tracker -->|"uses"| DBLib
     end
 
-    subgraph Vercel["Vercel (hosting): systems-starter.vercel.app"]
+    subgraph Vercel["Vercel: systems-starter.vercel.app"]
         direction TB
-        Server["Next.js server code<br/>page.tsx: loads your items<br/>+ new server actions:<br/>addItem, logFollowUp, ..."]
-        Rules["Business rules<br/>src/lib/expenses.ts<br/>validateNewItem runs here too:<br/>never trust the browser"]
-        Env["Environment variables<br/>Supabase URL and key<br/>(app/.env.local on your laptop,<br/>Vercel settings when deployed)"]
-        Server -->|"uses"| Rules
-        Server -.->|"reads"| Env
+        Page["Page<br/>layout.tsx, page.tsx"]
+        Holidays["Route: /api/holidays<br/>route.ts, caches 1 day"]
+        Escalation["Route: /api/escalation<br/>src/lib/escalation-api.ts"]
+        Classify["Route: /api/classify<br/>src/lib/classify-reply.ts"]
+        AuthCheck{{"Sign-in check<br/>src/lib/auth-server.ts"}}
+        Env["Server-only secret<br/>ANTHROPIC_API_KEY<br/>.env.local or Vercel settings"]
+        Escalation --> AuthCheck
+        Classify --> AuthCheck
+        Escalation -.->|"reads"| Env
+        Classify -.->|"reads"| Env
     end
 
-    subgraph Supabase["Supabase (external service)"]
+    subgraph Supabase["Supabase"]
         direction TB
-        Auth["Supabase Auth<br/>(sign-in)"]
-        DB[("PostgreSQL database<br/>tables from architecture/schema.sql:<br/>expense items, follow-ups, settings")]
-        RLS{{"Row Level Security<br/>architecture/policies.sql:<br/>each user sees only their rows"}}
+        Auth["Supabase Auth<br/>email and password"]
+        DB[("PostgreSQL<br/>architecture/schema.sql")]
+        RLS{{"Row Level Security<br/>architecture/policies.sql<br/>each user sees only their rows"}}
         RLS --- DB
     end
 
-    User -->|"opens URL, signs in"| Browser
-    Browser -->|"1. sign-in request<br/>(email + password or link)"| Auth
-    Auth -->|"2. session token → saved as cookie"| Cookie
+    Nager["Nager.Date API<br/>US public holidays, no key"]
+    Anthropic["Anthropic API<br/>Claude Haiku 5.5"]
 
-    Browser -->|"3. GET / + cookie"| Server
-    Server -->|"4. SELECT items for this user"| RLS
-    RLS -->|"5. rows (only yours)"| Server
-    Server -->|"6. HTML with your real items<br/>(no more 'Loading…' only)"| Browser
+    User -->|"opens URL"| Page
+    Page -->|"1. HTML and app code"| Gate
+    Gate -->|"2. sign in: email + password"| Auth
+    Auth -->|"3. session token"| Session
+    Gate -->|"4. signed in: show tracker"| Tracker
 
-    User -->|"7. clicks Add item"| Tracker
-    Tracker -->|"8. POST: call server action addItem"| Server
-    Server -->|"9. INSERT INTO expense_items ..."| RLS
-    RLS -->|"10. saved row with id + created_at"| Server
-    Server -->|"11. response: OK → screen updates"| Tracker
+    DBLib -->|"5. SELECT / INSERT / UPDATE / DELETE<br/>with session token"| RLS
+    RLS -->|"6. only this user's rows"| DBLib
+
+    Tracker -->|"7. GET"| Holidays
+    Holidays -->|"8. GET PublicHolidays/year/US"| Nager
+    Nager -->|"9. holidays JSON"| Holidays
+    Holidays -->|"10. date + name only"| Tracker
+
+    Tracker -->|"11. POST item facts + token"| Escalation
+    Tracker -->|"11. POST reply text + token"| Classify
+    AuthCheck -->|"12. is this token signed in?"| Auth
+    Escalation -->|"13. Messages API: write escalation"| Anthropic
+    Classify -->|"13. Messages API: label the reply"| Anthropic
+    Anthropic -->|"14. message, or label + reason"| Escalation
+    Anthropic -->|"14."| Classify
+    Escalation -->|"15. message text"| Tracker
+    Classify -->|"15. label + reason"| Tracker
 ```
 
 ### What the numbers mean
 
 | # | From → To | What it is |
 |---|---|---|
-| 1–2 | Browser ↔ Supabase Auth | **New:** signing in. Supabase checks who the user is and returns a session token, which is stored as a cookie. The cookie says *who you are*. It doesn't hold your data. |
-| 3 | Browser → Vercel | Same page request as before, but now the cookie goes with it. |
-| 4–5 | Vercel ↔ Supabase | **New:** the server asks the database for this user's items. Row Level Security returns only rows this user may see. |
-| 6 | Vercel → Browser | The page arrives **already filled in** with real data. |
-| 7–8 | User → Browser → Vercel | **Add item now goes over the network.** Before, it stayed inside the browser. |
-| 9–10 | Vercel ↔ Supabase | **New:** an SQL `INSERT` saves one row. The database fills in the `id` and timestamp, then sends back the saved row. |
-| 11 | Vercel → Browser | The server replies and the screen redraws with the saved item. |
+| 1 | Vercel → Browser | The page and app code. Nothing about your data is in it. |
+| 2–3 | Browser ↔ Supabase Auth | Signing in with email and password. Supabase returns a session token that the browser keeps. It says *who you are*; it doesn't hold your data. |
+| 4 | Browser | Once signed in, the sign-in screen shows the tracker. |
+| 5–6 | Browser ↔ Supabase database | **Every read and save goes straight from the browser to Supabase**, using the publishable key and the session token. Row Level Security returns or changes only rows with this user's id. |
+| 7–10 | Browser → `/api/holidays` → Nager.Date | The browser asks our own route, which calls Nager.Date from the server, keeps only the date and name, and caches a good answer for a day (S6). |
+| 11 | Browser → `/api/escalation` or `/api/classify` | The AI routes get the escalation facts (employee code, department, items) or the pasted reply, plus the session token. |
+| 12 | Vercel → Supabase Auth | **The sign-in check runs first.** If the token isn't a signed-in user, the route answers 401 and Claude is never called. |
+| 13–14 | Vercel ↔ Anthropic | The route calls Claude Haiku 5.5 with the server-only API key. The classifier's answer must match a fixed shape (one of five labels and a reason). |
+| 15 | Vercel → Browser | The message or the label and reason. Nothing is saved; the user decides what to do with it. |
 
-### What changes from v1
+### What changed from v1
 
-| | v1 (today) | After Lab 6 |
+| | v1 | As built |
 |---|---|---|
 | Where data lives | localStorage, one browser | Supabase PostgreSQL database |
-| Clearing the browser | Loses everything | Loses only the sign-in. Sign in again and the data is still there |
-| Other computers or phone | See an empty tracker | See the same data (helps NFR-6) |
-| Sign-in | None | Supabase Auth |
-| Network requests per action | 0 | 1 per change (steps 8–11) |
-| Server code | `layout.tsx`, `page.tsx` | Those, plus code that reads and writes the database |
-| `storage.ts` | Saves to localStorage | Replaced by database calls |
-| Secrets | None | Supabase keys, kept only in `app/.env.local` and Vercel settings, never committed |
-| Privacy (NFR-1) | Data never leaves the computer | Data is stored by Supabase. Still initials or IDs only. NFR-1's wording ("all data stays in the browser") will need updating |
+| Sign-in | None | Supabase Auth, email and password |
+| Who talks to the database | Nobody (no database) | The browser, directly, protected by Row Level Security |
+| Server code | `layout.tsx`, `page.tsx` | Those, plus `/api/holidays`, `/api/escalation`, `/api/classify` |
+| Outside services while using the app | None | Supabase, Nager.Date (through the server), Anthropic (through the server) |
+| Secrets | None | `ANTHROPIC_API_KEY`, server only. The Supabase publishable key is in the browser by design |
+| Data sent to an AI | None | Escalation facts or a pasted reply; initials or IDs only, never names (NFR-1) |
+| Checks on every push | None | GitHub Actions runs the tests, with Anthropic and Supabase mocked (`.github/workflows/test.yml`) |
 
-### Design choice to make in Lab 6: who talks to Supabase?
+### Design choice made in Lab 6: who talks to Supabase?
 
-| | Option A: through server code (drawn above) | Option B: browser talks to Supabase directly |
+**Chosen: Option B, the browser talks to Supabase directly.**
+
+| | Option A: through server code | Option B: browser talks to Supabase directly (built) |
 |---|---|---|
-| How | The browser calls your Next.js server actions, and they call Supabase | `tracker.tsx` uses the Supabase JavaScript library to query the database from the browser |
-| Good | Rules like `validateNewItem` run on the server, where users can't skip them. Fewer moving parts in the browser | Less server code to write. The UI can update straight from the database reply |
-| Watch out | A bit more code: one server action per button | The database is reachable from the browser, so Row Level Security policies are the **only** protection and must be correct. Validation needs to be repeated in the database |
-| Diagram change | None | Arrows 8–11 would go from the browser straight to Supabase |
+| How | The browser calls Next.js server actions, and they call Supabase | `src/lib/db.ts` uses the Supabase library from the browser |
+| Good | Rules run on the server, where users can't skip them | Less server code; the screen updates straight from the database reply |
+| Watch out | One server action per button | Row Level Security is the **only** protection, so `policies.sql` must be correct, and rules are repeated in the database (for example, the employee-code check in `schema.sql`) |
 
-Either way, Row Level Security (`policies.sql`) should be turned on. It's also how NFR-4
-(managers see only their own department) would be enforced later.
+Outside APIs don't follow Option B: the holidays and Anthropic calls go through server routes,
+because the Anthropic key must stay secret and the AI routes must check sign-in before spending
+money.
