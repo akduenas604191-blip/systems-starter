@@ -76,7 +76,7 @@ journey
 | NFR-2 | Usability | Writing and copying a reminder for one employee takes 3 clicks or fewer | Interview 1 (repetitive work) |
 | NFR-3 | Security | Every logged follow-up keeps its date and time, so there's a record of who was contacted and when | Interviews 1 and 3 |
 | NFR-4 | Privacy | When managers get access (FR-6), each manager sees only their own department's employees | Interview 3 |
-| NFR-5 | Cost | Runs on free hosting (Vercel Hobby) with no paid services | Project constraint |accepted a small per-use  cost and that only initials and item details leave the app
+| NFR-5 | Cost | Runs on free hosting (Vercel Hobby, Supabase free tier); the only paid service is the Claude API for escalations, kept under $5 per month | Project constraint; FR-5 (AI escalation) |
 | NFR-6 | Usability | Works on a phone-width screen as well as a laptop | Interview 2 (wants to work from a phone) |
 
 ## Riskiest assumption
