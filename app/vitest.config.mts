@@ -9,5 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // Replaces the Anthropic and Supabase libraries with fakes in every test (no real API calls).
+    setupFiles: ["./src/test/setup.ts"],
   },
 });
