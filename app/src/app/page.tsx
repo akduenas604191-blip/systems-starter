@@ -14,6 +14,9 @@ export default function Home() {
         </p>
       </header>
       <AuthGate />
+      <footer className="border-t border-zinc-200 pt-4 text-sm text-zinc-500 dark:border-zinc-800">
+        MIS 301 Project · v1.1
+      </footer>
     </main>
   );
 }
